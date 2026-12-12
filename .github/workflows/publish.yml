@@ -14,9 +14,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 9
+    outputs:
+      changed: ${{ steps.pub.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
       - name: export and write files
+        id: pub
         env:
           SRV_ANDROID: ${{ secrets.SRV_ANDROID }}
           SRV_IOS: ${{ secrets.SRV_IOS }}
@@ -27,11 +30,14 @@ jobs:
           for f in site/v1/f/android/US.json site/v1/f/ios/US.json site/v1/cfg-android.json site/v1/cfg-ios.json; do
             [ -f "$f" ] && echo "$f $(stat -c%s $f) bytes, gzip $(gzip -9c $f | wc -c)"
           done
+      # Deploy only when some file's content changed: a deploy resets every
+      # file's ETag on GitHub Pages, so skipping keeps phones on cheap 304s.
       - uses: actions/upload-pages-artifact@v3
+        if: steps.pub.outputs.changed != 'false'
         with:
           path: site
       - uses: actions/upload-artifact@v4
-        if: ${{ vars.CF_ENABLED == 'on' }}
+        if: ${{ vars.CF_ENABLED == 'on' && steps.pub.outputs.changed != 'false' }}
         with:
           name: site
           path: site
@@ -46,6 +52,7 @@ jobs:
           fi
   deploy:
     needs: build
+    if: needs.build.outputs.changed != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
@@ -57,7 +64,7 @@ jobs:
   # Then add its URL to the servers' DATA_BASES / IOS_DATA_BASES mirror list.
   cloudflare:
     needs: build
-    if: ${{ vars.CF_ENABLED == 'on' }}
+    if: ${{ vars.CF_ENABLED == 'on' && needs.build.outputs.changed != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
