@@ -1,0 +1,73 @@
+name: publish
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - name: export and write files
+        env:
+          SRV_ANDROID: ${{ secrets.SRV_ANDROID }}
+          SRV_IOS: ${{ secrets.SRV_IOS }}
+        run: python3 publish.py
+      - name: summary
+        run: |
+          echo "files: $(find site -type f | wc -l)"; du -sh site
+          for f in site/v1/f/android/US.json site/v1/f/ios/US.json site/v1/cfg-android.json site/v1/cfg-ios.json; do
+            [ -f "$f" ] && echo "$f $(stat -c%s $f) bytes, gzip $(gzip -9c $f | wc -c)"
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/upload-artifact@v4
+        if: ${{ vars.CF_ENABLED == 'on' }}
+        with:
+          name: site
+          path: site
+          retention-days: 1
+          include-hidden-files: true
+      - name: keepalive (scheduled workflows stop after 60 days without commits)
+        run: |
+          if [ "$(date -u +%d%H)" = "0100" ] && [ "$(date -u +%M)" -lt 10 ]; then
+            date -u +%F > last.txt
+            git config user.name publisher; git config user.email publisher@users.noreply.github.com
+            git add last.txt; git commit -m "keepalive $(date -u +%F)" && git push || true
+          fi
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
+  # Second target: Cloudflare Workers static assets (off until repo variable
+  # CF_ENABLED=on and secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID exist).
+  # Then add its URL to the servers' DATA_BASES / IOS_DATA_BASES mirror list.
+  cloudflare:
+    needs: build
+    if: ${{ vars.CF_ENABLED == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - name: wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.toml

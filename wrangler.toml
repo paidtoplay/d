@@ -1,0 +1,5 @@
+# Cloudflare Workers static assets target (used only when CF_ENABLED=on).
+name = "ptp-d"
+compatibility_date = "2026-12-01"
+[assets]
+directory = "./site"
