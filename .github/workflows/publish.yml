@@ -23,6 +23,7 @@ jobs:
         env:
           SRV_ANDROID: ${{ secrets.SRV_ANDROID }}
           SRV_IOS: ${{ secrets.SRV_IOS }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: python3 publish.py
       - name: summary
         run: |

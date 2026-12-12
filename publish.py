@@ -160,7 +160,7 @@ def main():
         except Exception as e:
             print(plat, 'export failed:', str(e)[:80]); bad = True
             allf.update(keep_previous(plat))
-    same = bool(PREV) and {k: v[0] for k, v in allf.items()} == {k: v[0] for k, v in PREV.items()}
+    same = not os.environ.get('FORCE') and bool(PREV) and {k: v[0] for k, v in allf.items()} == {k: v[0] for k, v in PREV.items()}
     gh = os.environ.get('GITHUB_OUTPUT')
     if gh:
         open(gh, 'a').write('changed=%s\n' % ('false' if same else 'true'))
